@@ -46,6 +46,7 @@ type ReplicaClient struct {
 	// Azure credentials
 	AccountName string
 	AccountKey  string
+	SASToken	string
 	Endpoint    string
 
 	// Azure Blob Storage container information
@@ -117,6 +118,11 @@ func (c *ReplicaClient) Init(ctx context.Context) (err error) {
 		accountKey = os.Getenv("LITESTREAM_AZURE_ACCOUNT_KEY")
 	}
 
+	sasToken := c.SASToken
+	if sasToken == "" {
+		sasToken = os.Getenv("LITESTREAM_AZURE_SAS_TOKEN")
+	}
+
 	// Create Azure Blob Storage client with appropriate authentication
 	var client *azblob.Client
 	if accountKey != "" && c.AccountName != "" {
@@ -129,6 +135,17 @@ func (c *ReplicaClient) Init(ctx context.Context) (err error) {
 		client, err = azblob.NewClientWithSharedKeyCredential(endpoint, credential, clientOptions)
 		if err != nil {
 			return fmt.Errorf("abs: cannot create azure blob client with shared key: %w", err)
+		}
+	} else if sasToken != ""  && c.AccountName != "" {
+		// Use SAS token authentication
+		slog.Debug("using SAS token authentication")
+		if !strings.HasPrefix(sasToken, "?") {
+			sasToken = "?" + sasToken
+		}
+		endpointWithSAS := endpoint + sasToken
+		client, err = azblob.NewClientWithNoCredential(endpointWithSAS, clientOptions)
+		if err != nil {
+			return fmt.Errorf("abs: cannot create azure blob client with SAS token: %w", err)
 		}
 	} else {
 		// Use default credential chain (similar to AWS SDK default credential chain)
